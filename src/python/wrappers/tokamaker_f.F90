@@ -105,9 +105,11 @@ TYPE, BIND(C) :: tokamaker_boot_ops_type
   REAL(c_double)  :: saw_width = 0.d0             !< Rule 2: rejoin width of the current-blend reset (0 = q-target reset);
                                                   !! rule 3: width of the floor's slope ramp and joins
   REAL(c_double)  :: saw_shear = 0.d0             !< Rule 3: minimum dq/drho of the q floor
-  INTEGER(c_int)  :: saw_flatten = 0              !< Pressure flat where the unflattened q is at the floor: 0 off, 1 volume
+  INTEGER(c_int)  :: saw_flatten = 0              !< Pressure flat where the unflattened q is at the floor: 0 off, 1 volume,
+                                                  !! 2 scaled (widths in units of the radius)
   REAL(c_double)  :: saw_flatten_drop = 0.d0      !< Flattening: width over which the gradient leaves the flat core
   REAL(c_double)  :: saw_flatten_width = 0.d0     !< Flattening: width beyond the radius over which the profiles rejoin
+  REAL(c_double)  :: saw_flatten_frac = 1.d0      !< Flattening: fraction of the full flattening applied
   INTEGER(c_int)  :: bs_interp = 2                !< Kinetic gradients and sawtooth reset: 1 linterp, 2 hermite, 3 cubic
 END TYPE tokamaker_boot_ops_type
 !---------------------------------------------------------------------------------
@@ -672,6 +674,7 @@ TYPE IS (jphi_bs_flux_func)
   I%boot_ops%saw_flatten = bops%saw_flatten
   I%boot_ops%saw_flatten_drop = bops%saw_flatten_drop
   I%boot_ops%saw_flatten_width = bops%saw_flatten_width
+  I%boot_ops%saw_flatten_frac = bops%saw_flatten_frac
   I%flat_rho_s = 0.d0 ! New options: the flattening radius is found again
   I%boot_ops%bs_interp = bops%bs_interp
 CLASS DEFAULT
@@ -715,6 +718,7 @@ TYPE IS (jphi_bs_flux_func)
   bops%saw_flatten = I%boot_ops%saw_flatten
   bops%saw_flatten_drop = I%boot_ops%saw_flatten_drop
   bops%saw_flatten_width = I%boot_ops%saw_flatten_width
+  bops%saw_flatten_frac = I%boot_ops%saw_flatten_frac
   bops%bs_interp = I%boot_ops%bs_interp
 CLASS DEFAULT
   initialized = .FALSE. ! Not a bootstrap profile: no options

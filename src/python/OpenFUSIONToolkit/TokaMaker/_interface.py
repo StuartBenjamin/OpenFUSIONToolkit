@@ -49,9 +49,11 @@ class tokamaker_boot_ops_struct(c_struct):
      - `saw_drop`, `saw_width` Rule 2: drop-off and rejoin widths (rho) of the current-blend reset (saw_width 0: off);
        rule 3: saw_width is the width (rho) of the floor's slope ramp and joins
      - `saw_shear` Rule 3: minimum dq/drho of the q floor
-     - `saw_flatten` Pressure flat where the unflattened q is at the floor, q kept: 0 off (default), 1 volume
+     - `saw_flatten` Pressure flat where the unflattened q is at the floor, q kept: 0 off (default), 1 volume,
+       2 scaled (widths in units of the radius)
      - `saw_flatten_drop`, `saw_flatten_width` Flattening: widths (rho) over which the gradient leaves the flat core and
        the profiles rejoin beyond the radius
+     - `saw_flatten_frac` Flattening: fraction of the full flattening applied (default 1)
      - `bs_interp` Profile interpolation in the bootstrap update: 1 linterp, 2 hermite (pchip; default), 3 cubic (C2)
     '''
     _fields_ = [('isolate_edge_jbs', c_bool),
@@ -73,6 +75,7 @@ class tokamaker_boot_ops_struct(c_struct):
                 ('saw_flatten', c_int),
                 ('saw_flatten_drop', c_double),
                 ('saw_flatten_width', c_double),
+                ('saw_flatten_frac', c_double),
                 ('bs_interp', c_int)]
 
 # tokamaker_alloc(tMaker_ptr,mesh_ptr,error_str)
