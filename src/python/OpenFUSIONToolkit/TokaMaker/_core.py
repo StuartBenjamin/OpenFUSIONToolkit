@@ -148,13 +148,13 @@ _BOOT_OPS_DEFAULTS = {
     'saw_flatten': 0,
     'saw_flatten_drop': 0.0,
     'saw_flatten_width': 0.0,
-    'saw_flatten_frac': 1.0,
+    'saw_flatten_f': 1.0,
     'bs_interp': 2,
 }
 ## Names of the `bs_interp` codes 1, 2, 3 (see @ref TokaMaker.TokaMaker_equilibrium.set_boot_ops "set_boot_ops")
 _BS_INTERP_NAMES = ('linterp', 'hermite', 'cubic')
-## Names of the `saw_flatten` codes 0, 1, 2
-_SAW_FLATTEN_NAMES = ('off', 'volume', 'scaled')
+## Names of the `saw_flatten` codes 0, 1
+_SAW_FLATTEN_NAMES = ('off', 'volume')
 
 
 ## Keyword inputs of @ref TokaMaker.TokaMaker.solve_bootstrap "solve_bootstrap" kept between calls and in saved files
@@ -1035,7 +1035,7 @@ class TokaMaker():
                      diagnose_bs=None, taper_edge_jphi=None, taper_edge_psi0=None, taper_edge_shape=None,
                      saw_q_s=None, saw_dq=None, saw_tol=None, saw_relax=None, saw_ramp=None, saw_rule=None,
                      bs_interp=None, saw_drop=None, saw_width=None, saw_shear=None,
-                     saw_flatten=None, saw_flatten_drop=None, saw_flatten_width=None, saw_flatten_frac=None):
+                     saw_flatten=None, saw_flatten_drop=None, saw_flatten_width=None, saw_flatten_f=None):
         r'''! Set bootstrap current options for the jphi-split-bootstrap current profile update
 
         See @ref TokaMaker.TokaMaker_equilibrium.set_boot_ops "set_boot_ops"
@@ -1047,7 +1047,7 @@ class TokaMaker():
                                                taper_edge_jphi, taper_edge_psi0, taper_edge_shape,
                                                saw_q_s, saw_dq, saw_tol, saw_relax, saw_ramp, saw_rule,
                                                bs_interp, saw_drop, saw_width, saw_shear,
-                                               saw_flatten, saw_flatten_drop, saw_flatten_width, saw_flatten_frac)
+                                               saw_flatten, saw_flatten_drop, saw_flatten_width, saw_flatten_f)
 
     def get_boot_profs(self):
         r'''! Get the current profiles of the last G-S solve with a `jphi-split-bootstrap` current profile
@@ -2581,7 +2581,7 @@ class TokaMaker():
           \f$\alpha j_{ind} + j_{BS} + j_{fixed} + j_{saw,in}\f$ in the traced geometry is reset where it dips
           below q_s (``saw_rule``); the Ip-neutral current that does this is added to ``jphi_saw``
         @param saw_dq, saw_tol, saw_relax, saw_ramp, saw_rule, saw_drop, saw_width, saw_shear, bs_interp See ``set_boot_ops()``
-        @param saw_flatten, saw_flatten_drop, saw_flatten_width, saw_flatten_frac See ``set_boot_ops()``
+        @param saw_flatten, saw_flatten_drop, saw_flatten_width, saw_flatten_f See ``set_boot_ops()``
 
         @result Dictionary with 1-D numpy array values (A/m² unless noted). All current densities, inputs
           included, are TokaMaker \f$j_\phi = \langle j_\phi \rangle = \langle R \rangle P' + \langle 1/R \rangle FF'/\mu_0\f$
@@ -3234,7 +3234,7 @@ class TokaMaker_equilibrium():
                      diagnose_bs=None, taper_edge_jphi=None, taper_edge_psi0=None, taper_edge_shape=None,
                      saw_q_s=None, saw_dq=None, saw_tol=None, saw_relax=None, saw_ramp=None, saw_rule=None,
                      bs_interp=None, saw_drop=None, saw_width=None, saw_shear=None,
-                     saw_flatten=None, saw_flatten_drop=None, saw_flatten_width=None, saw_flatten_frac=None):
+                     saw_flatten=None, saw_flatten_drop=None, saw_flatten_width=None, saw_flatten_f=None):
         r'''! Set bootstrap current options for the jphi-split-bootstrap current profile update.
 
         Call after setting a `jphi-split-bootstrap`-type ffp_prof profile, and before mygs.solve().
@@ -3272,14 +3272,13 @@ class TokaMaker_equilibrium():
           saw_q_s), taken once the unflattened reset has settled (kept in saved states, found again when options are
           set). The currents are those of the unflattened kinetics and pressure, and q is held at the unflattened
           equilibrium's out to the radius + saw_flatten_width, so q and the current are as without flattening; n_e, n_i,
-          and T_e, T_i, Z_eff through n_e T_e, n_i T_i, n_e Z_eff, flattened as the pressure are returned. 'scaled':
-          as 'volume', with saw_flatten_drop and saw_flatten_width in units of the radius. 'off': none.
+          and T_e, T_i, Z_eff through n_e T_e, n_i T_i, n_e Z_eff, flattened as the pressure are returned. 'off': none.
           (Internal default: 'off')
         @param saw_flatten_drop, saw_flatten_width Flattening widths in rho = sqrt(Phi_N) (0 <= saw_flatten_drop <
           saw_flatten_width): the gradient leaves the flat core within saw_flatten_drop and rejoins the profile's at the
           radius + saw_flatten_width, with continuous slope; the whole-plasma contents are kept. (Internal default: 0)
-        @param saw_flatten_frac Fraction of the full flattening applied to the pressure and kinetics, 0 < frac <= 1
-          (a partial crash; the contents are still kept). (Internal default: 1)
+        @param saw_flatten_f Completeness of the flattening, 0 < f <= 1: X = X_0 + f (X_flat - X_0) for the pressure and
+          kinetics (a partial crash; the contents are still kept). (Internal default: 1)
         '''
         if bs_interp is not None:
             if bs_interp not in _BS_INTERP_NAMES:
@@ -3298,7 +3297,7 @@ class TokaMaker_equilibrium():
                          ('saw_ramp', saw_ramp), ('saw_rule', saw_rule), ('bs_interp', bs_interp),
                          ('saw_drop', saw_drop), ('saw_width', saw_width), ('saw_shear', saw_shear),
                          ('saw_flatten', saw_flatten), ('saw_flatten_drop', saw_flatten_drop),
-                         ('saw_flatten_width', saw_flatten_width), ('saw_flatten_frac', saw_flatten_frac)):
+                         ('saw_flatten_width', saw_flatten_width), ('saw_flatten_f', saw_flatten_f)):
             if val is not None:
                 self._boot_ops[key] = type(_BOOT_OPS_DEFAULTS[key])(val)
         if self._boot_ops['saw_q_s'] < 0.0 or self._boot_ops['saw_dq'] <= 0.0 or not (0.0 < self._boot_ops['saw_relax'] <= 1.0) \
@@ -3314,9 +3313,9 @@ class TokaMaker_equilibrium():
             raise ValueError("saw_width > 0 needs 0 < saw_drop < saw_width and saw_rule 2")
         if self._boot_ops['saw_flatten'] and not (self._boot_ops['saw_q_s'] > 0.0 and self._boot_ops['saw_rule'] == 3 and
                                                   0.0 <= self._boot_ops['saw_flatten_drop'] < self._boot_ops['saw_flatten_width']
-                                                  and 0.0 < self._boot_ops['saw_flatten_frac'] <= 1.0):
+                                                  and 0.0 < self._boot_ops['saw_flatten_f'] <= 1.0):
             raise ValueError("saw_flatten needs saw_q_s > 0, saw_rule 3, 0 <= saw_flatten_drop < saw_flatten_width and "
-                             "0 < saw_flatten_frac <= 1")
+                             "0 < saw_flatten_f <= 1")
         if self._boot_ops['taper_edge_shape'] not in (1, 2, 3) or not (0.0 < self._boot_ops['taper_edge_psi0'] < 1.0):
             raise ValueError("taper options: need taper_edge_shape in (1, 2, 3) and 0 < taper_edge_psi0 < 1")
         bops = tokamaker_boot_ops_struct()

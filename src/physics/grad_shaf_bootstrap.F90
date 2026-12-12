@@ -54,11 +54,10 @@ TYPE :: boot_ops
                                  !! rule 3: width in rho of the floor's slope ramp and joins
   REAL(r8) :: saw_shear = 0.0_r8 !< Rule 3: minimum dq/drho of the q floor
   INTEGER(i4) :: saw_flatten = 0 !< Pressure (and kinetics returned) flat where the unflattened q is at the floor, q kept:
-                                 !! 0 = off, 1 = volume (contents kept, @ref flat_keep), 2 = scaled (as volume, the
-                                 !! widths in units of the radius)
+                                 !! 0 = off, 1 = volume (contents kept, @ref flat_keep)
   REAL(r8) :: saw_flatten_drop = 0.0_r8 !< Flattening: width in rho over which the gradient leaves the flat core
   REAL(r8) :: saw_flatten_width = 0.0_r8 !< Flattening: width in rho beyond the radius over which the profiles rejoin
-  REAL(r8) :: saw_flatten_frac = 1.0_r8 !< Flattening: fraction of the full flattening applied (partial crash)
+  REAL(r8) :: saw_flatten_f = 1.0_r8 !< Flattening: completeness, the fraction of the full flattening applied
   INTEGER(i4) :: bs_interp = 2 !< Kinetic gradients and sawtooth-reset interpolation (@ref node_slopes): 1 = linterp
                                !! (finite differences, piecewise linear), 2 = hermite (pchip), 3 = cubic (C2 spline)
 END TYPE boot_ops
@@ -192,7 +191,7 @@ IF(self%boot_ops%initialized)THEN
   CALL hdf5_write(self%boot_ops%saw_flatten,filename,path//'/BOOT_OPS/SAW_FLATTEN')
   CALL hdf5_write(self%boot_ops%saw_flatten_drop,filename,path//'/BOOT_OPS/SAW_FLATTEN_DROP')
   CALL hdf5_write(self%boot_ops%saw_flatten_width,filename,path//'/BOOT_OPS/SAW_FLATTEN_WIDTH')
-  CALL hdf5_write(self%boot_ops%saw_flatten_frac,filename,path//'/BOOT_OPS/SAW_FLATTEN_FRAC')
+  CALL hdf5_write(self%boot_ops%saw_flatten_f,filename,path//'/BOOT_OPS/SAW_FLATTEN_F')
   CALL hdf5_write(self%boot_ops%bs_interp,filename,path//'/BOOT_OPS/BS_INTERP')
 END IF
 IF(ALLOCATED(self%flat_pp0))THEN ! The saved P is flattened: keep the one it was flattened from, and the radius
@@ -285,8 +284,8 @@ IF(hdf5_field_exist(filename,path//'/BOOT_OPS'))THEN
     CALL hdf5_read(self%boot_ops%saw_flatten,filename,path//'/BOOT_OPS/SAW_FLATTEN',success=success)
     CALL hdf5_read(self%boot_ops%saw_flatten_drop,filename,path//'/BOOT_OPS/SAW_FLATTEN_DROP',success=success)
     CALL hdf5_read(self%boot_ops%saw_flatten_width,filename,path//'/BOOT_OPS/SAW_FLATTEN_WIDTH',success=success)
-    IF(hdf5_field_exist(filename,path//'/BOOT_OPS/SAW_FLATTEN_FRAC')) &
-      CALL hdf5_read(self%boot_ops%saw_flatten_frac,filename,path//'/BOOT_OPS/SAW_FLATTEN_FRAC',success=success)
+    IF(hdf5_field_exist(filename,path//'/BOOT_OPS/SAW_FLATTEN_F')) &
+      CALL hdf5_read(self%boot_ops%saw_flatten_f,filename,path//'/BOOT_OPS/SAW_FLATTEN_F',success=success)
   END IF
   self%boot_ops%initialized = .TRUE.
 END IF
@@ -1055,7 +1054,7 @@ END IF
 !   rejoining the reset's inside the LCFS
 r_hold = 0.0_r8
 IF((self%flat_rho_s > 0.0_r8) .AND. ALLOCATED(self%flat_q0))THEN
-  r_hold = MIN(self%flat_rho_s + flat_widths(self, 2), 1.0_r8 - self%boot_ops%saw_width)
+  r_hold = MIN(self%flat_rho_s + self%boot_ops%saw_flatten_width, 1.0_r8 - self%boot_ops%saw_width)
   CALL nodes_interp(self%boot_ops%bs_interp, SIZE(self%flat_q0,1), self%flat_q0(:,1), self%flat_q0(:,2), nk, &
     rho(kk(1:nk)), qh(1:nk))
 END IF
@@ -1760,39 +1759,29 @@ s = MIN(MAX(t, 0.0_r8), 1.0_r8)
 s = s**3*(10.0_r8 - 15.0_r8*s + 6.0_r8*s**2)
 END FUNCTION smooth_step
 !------------------------------------------------------------------------------
-!> saw_flatten width in rho: saw_flatten_drop (k = 1) or saw_flatten_width (k = 2), times the radius if scaled (2)
-!------------------------------------------------------------------------------
-PURE FUNCTION flat_widths(self, k) RESULT(w)
-CLASS(jphi_bs_flux_func), INTENT(in) :: self
-INTEGER(i4), INTENT(in) :: k
-REAL(r8) :: w
-w = MERGE(self%boot_ops%saw_flatten_drop, self%boot_ops%saw_flatten_width, k == 1)
-IF(self%boot_ops%saw_flatten == 2)w = w*self%flat_rho_s
-END FUNCTION flat_widths
-!------------------------------------------------------------------------------
-!> saw_flatten (volume, as bouquet's swb_saw_flatten): a content profile on the nodes (axis first) made flat inside
-!! the flattening radius, its gradient leaving the flat core within the drop width and rejoining the profile's at the
-!! radius + the rejoin width (C2 steps in rho, @ref flat_widths), the LCFS value and the content (trapezoid in the
-!! enclosed volume) kept; saw_flatten_frac of that change is applied (contents still kept)
+!> saw_flatten 1 (volume, as bouquet's swb_saw_flatten): a content profile on the nodes (axis first) made flat inside
+!! the flattening radius, its gradient leaving the flat core within saw_flatten_drop and rejoining the profile's at the
+!! radius + saw_flatten_width (C2 steps in rho), the LCFS value and the content (trapezoid in the enclosed volume) kept;
+!! saw_flatten_f of that change is applied (a partial crash, the content still kept)
 !------------------------------------------------------------------------------
 SUBROUTINE flat_keep(self, c)
 CLASS(jphi_bs_flux_func), INTENT(in) :: self
 REAL(r8), INTENT(inout) :: c(:) !< Profile on the nodes, axis first
 INTEGER(i4) :: i, n
-REAL(r8) :: rh, s_in, cq, drop, width
+REAL(r8) :: rh, s_in, cq
 REAL(r8) :: p(SIZE(c)), q(SIZE(c))
 n = SIZE(c)
-drop = flat_widths(self, 1); width = flat_widths(self, 2)
 p(n) = c(n); q(n) = 0.0_r8
 DO i = n-1, 1, -1
   rh = 0.5_r8*(self%flat_rho(i) + self%flat_rho(i+1)) - self%flat_rho_s
   s_in = MERGE(1.0_r8, 0.0_r8, rh > 0.0_r8)
-  IF(drop > 0.0_r8)s_in = smooth_step(rh/drop)
+  IF(self%boot_ops%saw_flatten_drop > 0.0_r8)s_in = smooth_step(rh/self%boot_ops%saw_flatten_drop)
   p(i) = p(i+1) - s_in*(c(i+1) - c(i))
-  q(i) = q(i+1) + s_in*(1.0_r8 - smooth_step(rh/width))*(self%flat_rho(i+1) - self%flat_rho(i))
+  q(i) = q(i+1) + s_in*(1.0_r8 - smooth_step(rh/self%boot_ops%saw_flatten_width))*(self%flat_rho(i+1) - self%flat_rho(i))
 END DO
 cq = vint(q)
-IF(cq > 0.0_r8)c = c + self%boot_ops%saw_flatten_frac*(p - (vint(p) - vint(c))/cq*q - c)
+IF(cq <= 0.0_r8)CALL oft_abort('saw_flatten: width below the node spacing, content not kept', 'flat_keep', __FILE__)
+c = c + self%boot_ops%saw_flatten_f*(p - (vint(p) - vint(c))/cq*q - c)
 CONTAINS
 !> Integral over the enclosed volume (trapezoid)
 PURE FUNCTION vint(f) RESULT(t)

@@ -2280,21 +2280,14 @@ def run_ITER_bootstrap_saw_internal(mesh_resolution, fe_order, mp_q):
         print(f"saw flatten: radius {b_k['saw_flat_rho']:.4f}, again from the flattened state {mygs.get_boot_profs()['saw_flat_rho']:.4f}")
         if abs(mygs.get_boot_profs()['saw_flat_rho'] - b_k['saw_flat_rho']) > 1e-3:
             raise AssertionError("saw_flatten: the radius depends on the start")
-        # (l) widths scaled to the radius give the same pressure as the same widths in rho; a partial crash (frac 0.5)
-        #     moves it half way from the unflattened to the full flattening
-        flat = dict(saw_q_s=q_s, saw_rule=3, saw_width=0.1, **common)
-        r_k = b_k['saw_flat_rho']
+        # (l) a partial crash (saw_flatten_f 0.5) moves the pressure half way from the unflattened to the full flattening
         mygs.boot_reset()
-        mygs.solve_bootstrap(saw_flatten='scaled', saw_flatten_drop=0.04/r_k, saw_flatten_width=0.3/r_k, **flat)
-        p_l = mygs.get_profiles(psi=psi_k)[3]
-        mygs.boot_reset()
-        mygs.solve_bootstrap(saw_flatten='volume', saw_flatten_drop=0.04, saw_flatten_width=0.3, saw_flatten_frac=0.5, **flat)
-        p_h = mygs.get_profiles(psi=psi_k)[3]
-        dh = np.max(np.abs(p_h - 0.5*(p_u + p_k)))/np.max(p_u)
-        print(f"saw flatten: scaled vs rho widths max rel. diff {np.max(np.abs(p_l - p_k))/np.max(p_k):.1e}, "
-              f"frac 0.5 vs mid-way {dh:.1e}")
-        if not close(p_l, p_k, 1e-3) or dh > 5e-3:
-            raise AssertionError("saw_flatten: scaled widths or saw_flatten_frac wrong")
+        mygs.solve_bootstrap(saw_q_s=q_s, saw_rule=3, saw_width=0.1, saw_flatten='volume', saw_flatten_drop=0.04,
+                             saw_flatten_width=0.3, saw_flatten_f=0.5, **common)
+        dh = np.max(np.abs(mygs.get_profiles(psi=psi_k)[3] - 0.5*(p_u + p_k)))/np.max(p_u)
+        print(f"saw flatten: f 0.5 vs mid-way {dh:.1e}")
+        if dh > 5e-3:
+            raise AssertionError("saw_flatten: saw_flatten_f does not give the partial flattening")
     except Exception as e:
         print(e)
         mp_q.put(None)
